@@ -4,7 +4,7 @@ const SPEED = 10.0
 const HEADBOB_MOVE_AMOUNT := 0.04
 const HEADBOB_FREQ := 1.4
 
-@export var jump_height: float = 1.5
+@export var jump_height: float = 2.0
 @export var fall_multiplier: float = 1.5
 
 @export var air_cap := 1.2
@@ -26,6 +26,12 @@ var mouse_motion := Vector2.ZERO
 var headbob_time := 0.0
 var lerp_speed := 10
 var is_sliding := false
+
+const CAMERA_STAND_Y := 1.75
+const CAMERA_CROUCH_Y := 1.0
+const COLLISION_CROUCH_SCALE := 0.3333
+const COLLISION_HEIGHT := 2.0
+var camera_base_y := 1.75
 
 @onready var camera_pivot: Node3D = $CameraPivot
 @onready var animation_player = %AnimationPlayer
@@ -51,15 +57,24 @@ func _physics_process(delta: float) -> void:
 
 	# Handle jump.
 	if Input.is_action_just_pressed("jump") and is_on_floor():
-		velocity.y = sqrt(jump_height * 3.0 * gravity)
+		velocity.y = sqrt(jump_height * gravity)
 		
 	if Input.is_action_pressed("crouch") and Input.is_action_pressed("sprint") and is_on_floor():
 		slide(delta)
 	
-	if Input.is_action_pressed("crouch") and !is_sliding:
+	if Input.is_action_pressed("crouch"):
 		crouch(delta, input_dir)
-	elif $CollisionShape3D.scale.y != 1 and not test_move(transform, Vector3(0,2,0)):
-		$CollisionShape3D.scale.y = lerp($CollisionShape3D.scale.y,1.0,delta*lerp_speed)
+		camera_base_y = lerp(camera_base_y, CAMERA_CROUCH_Y, delta * lerp_speed)
+		is_crouched = true
+	elif $CollisionShape3D.scale.y != 1 and not test_move(transform, Vector3(0, 2, 0)):
+		$CollisionShape3D.scale.y = lerp($CollisionShape3D.scale.y, 1.0, delta * lerp_speed)
+		$CollisionShape3D.position.y = lerp($CollisionShape3D.position.y, 1.0, delta * lerp_speed)
+		camera_base_y = lerp(camera_base_y, CAMERA_STAND_Y, delta * lerp_speed)
+		is_crouched = false
+	else:
+		$CollisionShape3D.position.y = lerp($CollisionShape3D.position.y, 1.0, delta * lerp_speed)
+		camera_base_y = lerp(camera_base_y, CAMERA_STAND_Y, delta * lerp_speed)
+		is_crouched = false
 
 	# Get the input direction and handle the movement/deceleration. This is cursed, but alas what can I do
 	# As good practice, you should replace UI actions with custom gameplay actions.
@@ -99,22 +114,22 @@ func get_move_speed() -> float:
 		return walk_speed
 		
 func get_slide_speed() -> float:
-	print("VELOCITY SPD", velocity.length());
-#	TODO: We need to fix the velocity calculation here to lower velocity slower
 	return velocity.length()
 
 func crouch(delta: float, input: Vector2) -> void:
-	#print("CROUCH")
-	print(is_on_floor())
-	$CollisionShape3D.scale.y = lerp($CollisionShape3D.scale.y,0.3333, delta*lerp_speed)
+	var target_scale = COLLISION_CROUCH_SCALE
+	$CollisionShape3D.scale.y = lerp($CollisionShape3D.scale.y, target_scale, delta * lerp_speed)
+
+	var scale_diff = 1.0 - target_scale
+	var target_y = 1.0 - (scale_diff / 2.0) * COLLISION_HEIGHT
+	$CollisionShape3D.position.y = lerp($CollisionShape3D.position.y, target_y, delta * lerp_speed)
 		
 func slide(delta) -> void:
-	#print("slide")
-	if(!is_sliding && velocity.length() < speed_limit):
-		print("SLIDE!!!!!!!!!!!!!!!!!!", delta)
-		velocity.x += lerp(velocity.x, velocity.x, delta * lerp_speed)/2 #was velocity.x * 8
-		velocity.z += lerp(velocity.z, velocity.z, delta * lerp_speed)/2
-		is_sliding = true;
+#	this function gives a speed boost the the player when a slide is started
+	if !is_sliding and velocity.length() < speed_limit:
+		velocity.x *= 1.5
+		velocity.z *= 1.5
+		is_sliding = true
 	
 	
 	
@@ -194,7 +209,7 @@ func movement(delta: float, direction: Vector3, movement_speed: float) -> void:
 #Adds the headbob
 func headbob_effect(time: float) -> Vector3:
 	var headbob_position = Vector3.ZERO
-	headbob_position.y = 1.75 + sin(headbob_time * HEADBOB_FREQ) * HEADBOB_MOVE_AMOUNT
+	headbob_position.y = camera_base_y + sin(headbob_time * HEADBOB_FREQ) * HEADBOB_MOVE_AMOUNT
 	headbob_position.x = sin(headbob_time * HEADBOB_FREQ / 2) * HEADBOB_MOVE_AMOUNT
 	
 	return headbob_position
